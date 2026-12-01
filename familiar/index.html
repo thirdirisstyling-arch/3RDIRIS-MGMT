@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Familiar · 3RDIRIS</title>
+  <meta name="description" content="A low-effort companion to the Grimoire: dump thoughts, get one thing to do, keep your inspo close. Be weird, be witnessed.">
+  <meta name="theme-color" content="#0e0c10">
+  <meta name="app-version" content="__V__">
+  <link rel="icon" type="image/png" href="../assets/icon-192.png">
+  <link rel="apple-touch-icon" href="../assets/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="familiar.css?v=__V__">
+</head>
+<body>
+  <div class="page">
+    <header class="top">
+      <img class="logo" src="../assets/logo-inverted.png" alt="3RDIRIS">
+      <div class="top-text">
+        <p class="eyebrow" id="today"></p>
+        <p class="tagline">be weird. be witnessed.</p>
+      </div>
+      <button class="ghost" id="hushBtn" aria-pressed="false" title="Hide everything but the one thing">hush</button>
+    </header>
+
+    <!-- 1. dump: always first, always open -->
+    <section class="dump" aria-label="Brain dump">
+      <label for="dumpText" class="sr">Brain dump</label>
+      <textarea id="dumpText" rows="2" placeholder="dump it here. tasks, ideas, plans, links. one per line. I'll sort it."></textarea>
+      <div class="dump-row">
+        <button class="ghost" id="micBtn" hidden title="Say it out loud">◉ speak</button>
+        <span class="hint" id="dumpHint"></span>
+        <button class="primary" id="dumpBtn">sort it</button>
+      </div>
+    </section>
+
+    <!-- 2. how's the brain -->
+    <section class="energy" aria-label="Energy">
+      <span class="label">brain today</span>
+      <div class="chips" id="energy" role="radiogroup">
+        <button role="radio" data-e="low">fumes</button>
+        <button role="radio" data-e="mid">steady</button>
+        <button role="radio" data-e="high">lit</button>
+      </div>
+    </section>
+
+    <!-- 3. the one thing -->
+    <section class="one" id="one" aria-live="polite"></section>
+
+    <div id="more">
+      <!-- 4. today -->
+      <section class="card" aria-labelledby="todayH">
+        <h2 id="todayH">on today</h2>
+        <ul class="timeline" id="todayList"></ul>
+        <details id="soonBox">
+          <summary>next few days</summary>
+          <ul class="timeline" id="soonList"></ul>
+        </details>
+      </section>
+
+      <!-- 5. inspo -->
+      <section class="card" aria-labelledby="inspoH">
+        <h2 id="inspoH">inspo</h2>
+        <div id="resurface"></div>
+        <div class="inspo" id="inspo"></div>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <a href="../#sanctum">open the Grimoire ↗</a>
+      <button class="ghost" id="settingsBtn">settings</button>
+    </footer>
+  </div>
+
+  <!-- ask the familiar -->
+  <button class="ask-fab" id="askBtn" aria-label="Ask your Familiar">✦ ask</button>
+  <dialog class="sheet" id="askSheet">
+    <header class="sheet-head">
+      <h2>your familiar</h2>
+      <button class="ghost" id="newChat" title="Start a fresh conversation">new</button>
+      <button class="ghost" data-close aria-label="Close">✕</button>
+    </header>
+    <div class="chat" id="chat"></div>
+    <form class="chat-form" id="chatForm">
+      <textarea id="chatText" rows="1" placeholder="what's swirling?"></textarea>
+      <button class="primary" id="chatSend">→</button>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="settingsSheet">
+    <header class="sheet-head">
+      <h2>settings</h2>
+      <button class="ghost" data-close aria-label="Close">✕</button>
+    </header>
+    <div class="settings">
+      <label>Anthropic API key <span class="muted">(optional, turns on the talking familiar and smarter sorting)</span>
+        <input type="password" id="apiKey" autocomplete="off" placeholder="sk-ant-…">
+      </label>
+      <p class="muted small">Kept only in this browser and sent only to Anthropic. Get one at console.anthropic.com → API keys. Without a key everything still works, the sorting is just simpler.</p>
+      <label>Brand voice <span class="muted">(syncs with the Grimoire)</span>
+        <textarea id="voice" rows="8"></textarea>
+      </label>
+      <label>Sprint length
+        <select id="sprintLen">
+          <option value="5">5 minutes</option>
+          <option value="10">10 minutes</option>
+          <option value="15">15 minutes</option>
+          <option value="25">25 minutes</option>
+        </select>
+      </label>
+      <button class="primary" id="saveSettings">save</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="familiar.js?v=__V__"></script>
+</body>
+</html>

@@ -18,6 +18,20 @@ Five sections, plus Settings. Sections that hold several pages have tabs under t
 | **Codex** | Clients (contact details, rate, notes, lifetime earnings, next appointment, quick *Book* and *Log payment*), plus every other relationship the business keeps: **brand partnerships**, **affiliates** (links and discount codes with one-tap copy), **sources** (suppliers, makers, freelancers) and **collaborators**. Relationships move through stages (wishlist → applied → in talks → active, or paused/closed) on a board, each with a next step and follow-up date, a log of updates (stage changes recorded automatically), terms and rates, a linked working, and the ledger entries tied to them. Due follow-ups show at the top of the Codex and on the overview |
 | **Settings** | Name, currency and week-start settings; JSON backup and restore; CSV export; sample data; reset (the ⚙ link under the menu; old `#archive` links still work) |
 
+## Familiar: the quick view
+
+The Grimoire holds everything; the **Familiar** (`familiar/`, at `…/3RDIRIS-MGMT/familiar/`, linked from the menu as ☾ *Familiar*) asks almost nothing of you. One screen, top to bottom:
+
+- **Dump box.** Type, paste or (where the browser allows) speak anything, one thing per line, and press *sort it*. Lines become tasks, inspo, events or post ideas: `idea:` / `post:` / `event:` / `task:` force a kind, links become inspo, a time ("coffee with Jess tomorrow at 3pm") makes an event, words like *reel* or *tiktok* make a post, and dates like *friday*, *tomorrow*, *12/12* or *dec 5* are understood. Everything goes straight into the Grimoire (inspo onto a *Familiar* shelf in the Cabinet), with an undo.
+- **Brain today:** *fumes*, *steady* or *lit*. It changes what comes up next: on fumes, small and already-started things float up; when lit, the big important work does.
+- **The one thing.** A single task (or just its next step), with why it was picked. *Done*, a short **sprint** timer with a chime, **too big** (split it into tiny steps), or **not now** (hidden until tomorrow, date unchanged). Finished tasks are counted as *witnessed today*. *Peek at what's after* shows the next few, and picking one puts it first for today.
+- **On today** and the next few days (appointments, posts, due tasks, Codex follow-ups), and **inspo**: your newest captures plus one older one from the Cabinet each day, so saved things don't vanish.
+- **hush** hides everything except the dump box and the one thing.
+
+**Ask** opens a chat with the Familiar, which speaks in the 3RDIRIS voice (*be weird, be witnessed*). It sees a snapshot of your planner and can file things, mark tasks done, split them into steps, move their dates or set them aside for today, and it writes captions and copy in your brand voice. The talking part, and smarter sorting of the dump box and of *too big*, need an Anthropic API key in the Familiar's settings; everything else works without one. The key is stored only in that browser and calls go from the browser straight to Anthropic (model `claude-opus-5-5`, with Anthropic's server-side fallback switched on so a declined request is retried on a suitable model). Brand-voice notes are edited in the Familiar's settings and saved with the Grimoire's settings, so they sync. The chat starts fresh each day.
+
+The Familiar has no data of its own: it reads and writes the Grimoire's records in the same browser storage, and an open Grimoire tab folds its changes in, so sync, backup and everything else carry on as before. The Anthropic SDK is bundled in `familiar/vendor/` (version 1.7.0), so nothing loads from a CDN.
+
 ## Running it
 
 There's no build step and no dependencies. Open `index.html` in a browser, or serve the folder:
@@ -57,4 +71,5 @@ Images in the Cabinet are shrunk to at most 1600px and kept in the browser's Ind
 - `js/charts.js`: small single-series SVG charts (line and columns) with hover and keyboard readouts
 - `js/sync.js`: encrypted sync through a GitHub gist
 - `js/app.js`: views, forms and routing
+- `familiar/`: the Familiar (`familiar.js` the app, `oracle.mjs` the optional Claude-powered part, `vendor/` the bundled Anthropic SDK)
 - `assets/logo-inverted.png`: the logo inverted onto a transparent background in bone ink

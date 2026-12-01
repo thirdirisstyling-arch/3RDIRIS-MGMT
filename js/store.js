@@ -83,6 +83,13 @@
     listeners.forEach((fn) => fn(data));
   }
 
+  /* the Familiar (familiar/) writes into this same storage; when it does while the Grimoire
+     is open in another tab, fold its changes in rather than overwrite them on the next save */
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY || !e.newValue) return;
+    try { mergeFrom(JSON.parse(e.newValue)); } catch (err) { console.warn("Could not merge a change from another tab.", err); }
+  });
+
   /* generic collection helpers */
   function upsert(collection, record) {
     const list = data[collection];
