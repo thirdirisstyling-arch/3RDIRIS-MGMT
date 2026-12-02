@@ -72,7 +72,7 @@
   const F = (() => {
     let s;
     try { s = JSON.parse(localStorage.getItem(FKEY)) || {}; } catch { s = {}; }
-    s = { energy: "", energyDay: "", skips: [], skipDay: "", pin: null, reply: null, apiKey: "", chat: [], chatDay: "", sprint: 15, hush: false, ...s };
+    s = { energy: "", energyDay: "", skips: [], skipDay: "", pin: null, reply: null, pending: null, apiKey: "", chat: [], chatDay: "", sprint: 15, hush: false, ...s };
     return s;
   })();
   const saveF = () => { try { localStorage.setItem(FKEY, JSON.stringify(F)); } catch {} };
@@ -528,7 +528,7 @@
       first = m ? m.rec.id : null;
     }
     if (first) F.pin = { id: first, day: today(), why: ai && ai.first.why ? ai.first.why : "you flagged it as pressing." };
-    F.reply = { day: today(), text: ai ? ai.reply : "", feelings: items.filter((i) => i.kind === "feeling").length, made: made.map((m) => ({ kind: m.kind, id: m.rec.id })) };
+    F.reply = { day: today(), dump: text, text: ai ? ai.reply : "", feelings: items.filter((i) => i.kind === "feeling").length, made: made.map((m) => ({ kind: m.kind, id: m.rec.id })) };
     saveF();
     $("#dumpText").value = "";
     autosize($("#dumpText"));
@@ -537,15 +537,37 @@
     $("#reply").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  /* the free reply: no AI, just noticing what the day already holds */
+  function freeReply(r, recs, d) {
+    const n = recs.length;
+    const td = today();
+    const openers = r.feelings ? ["okay. breathe.", "heard all of it, the heavy part too."] : ["heard you.", "got it all.", "caught every word.", "out of your head, into the book."];
+    const opener = openers[(n + (r.dump || "").length) % openers.length];
+    const said = `${opener} ${n ? `${n} thing${n === 1 ? "" : "s"} written down, so you don't have to hold ${n === 1 ? "it" : "them"}.` : ""}`;
+    const appts = (d.appointments || []).filter((a) => a.date === td).length;
+    const late = (d.tasks || []).filter((t) => !t.done && t.due && t.due < td).length;
+    const dueToday = (d.tasks || []).filter((t) => !t.done && t.due === td).length;
+    const pressing = recs.filter((m) => m.kind === "task" && m.rec.important && m.rec.urgent).length;
+    let then;
+    if (F.energy === "low") then = "you're on fumes, so: one small thing, then rest counts.";
+    else if (appts >= 2) then = `today already holds ${appts} appointments, so be gentle with the rest.`;
+    else if (pressing) then = "the pressing one goes first. everything else can wait its turn.";
+    else if (late) then = `${late} older thing${late === 1 ? " is" : "s are"} past due. no shame; they'll come up one at a time.`;
+    else if (dueToday) then = `${dueToday} thing${dueToday === 1 ? " is" : "s are"} due today. start there.`;
+    else then = "nothing's on fire. pick the one thing and let the rest wait.";
+    return `${said} ${then}`;
+  }
+
   /* ── the reply: what was heard, where it went, and the plan now ── */
   const KIND_LABEL = { task: "task", idea: "inspo", event: "event", post: "post" };
   function renderReply() {
     const el = $("#reply");
+    if (F.pending && F.pending.day === today()) { el.hidden = false; el.innerHTML = pendingCard(); return; }
     const r = F.reply;
     if (!r || r.day !== today()) { el.hidden = true; el.innerHTML = ""; return; }
     const d = G.read();
     const recs = r.made.map((m) => ({ ...m, rec: (d[COLL[m.kind]] || []).find((x) => x.id === m.id) })).filter((m) => m.rec);
-    if (!recs.length && !r.feelings) { F.reply = null; saveF(); el.hidden = true; return; }
+    if (!recs.length && !r.feelings && !r.fromClaude) { F.reply = null; saveF(); el.hidden = true; return; }
     const td = today();
     const titleOf = (m) => m.rec.title || (m.rec.link ? m.rec.link.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40) : "untitled");
     const dateOf = (m) => m.kind === "task" ? m.rec.due : m.rec.date;
@@ -561,12 +583,11 @@
     const n = recs.length;
     const now = queue()[0];
     const nowIsNew = now && recs.some((m) => m.id === now.id);
-    const head = r.text
-      ? esc(r.text)
-      : `heard you. ${n} thing${n === 1 ? "" : "s"} out of your head and into the book${r.feelings ? ", and the heavy stuff too" : ""}.`;
+    const head = r.text ? esc(r.text) : esc(freeReply(r, recs, d));
     el.innerHTML = `<p class="kicker">the familiar says</p>
       <p class="said">${head}</p>
       ${r.feelings && !r.text ? `<p class="soft">the feelings part isn't a task, so I didn't file it. it still counts. go gently today.</p>` : ""}
+      ${(r.changed || []).length ? `<ul class="filed">${r.changed.map((c) => `<li><span class="what kind">✦ ${esc(c)}</span></li>`).join("")}</ul>` : ""}
       ${now ? `<div class="plan-now"><span class="label">start with</span> ${esc((nextStep(now) || {}).title || now.title)}${nowIsNew ? "" : `<span class="kind"> (already on your list)</span>`}<br><span class="kind">it's waiting in the one thing below</span></div>` : ""}
       ${dated.length ? `<h3>on the calendar</h3><ul class="filed">${dated.map(row).join("")}</ul>` : ""}
       ${parked.length ? `<h3>parked, no date</h3><p class="kind">they'll come to you one at a time. no need to hold them.</p><ul class="filed">${parked.map(row).join("")}</ul>` : ""}
@@ -574,11 +595,179 @@
       <div class="reply-actions">
         <button class="primary" data-reply="ok">got it</button>
         <button class="ghost" data-reply="undo">unfile all</button>
-        ${hasKey() ? `<button class="ghost" data-reply="talk">talk it through</button>` : ""}
-      </div>
-      ${hasKey() ? "" : `<p class="soft small">sorted on my own. add an API key in settings and I'll actually answer back, rank things and pick where to start.</p>`}`;
+        ${hasKey() ? `<button class="ghost" data-reply="talk">talk it through</button>` : r.text ? "" : `<button class="ghost" data-reply="claude">go deeper with Claude</button>`}
+      </div>`;
     el.hidden = false;
   }
+  /* ── Claude, through the Claude app you already use (no API key, nothing extra to pay) ──
+     The familiar writes a message with your plan attached and copies it; you paste it into Claude;
+     you copy Claude's answer back, and the familiar files the changes it suggests. */
+  function claudePrompt(text, fromDump) {
+    const d = G.read();
+    const td = today();
+    const horizon = ymd(addDays(new Date(), 14));
+    const plan = {
+      tasks: (d.tasks || []).filter((t) => !t.done).slice(0, 50).map((t) => [t.title, t.due || "", t.important && t.urgent ? "pressing" : t.important ? "matters" : "", (t.subtasks || []).filter((x) => !x.done).map((x) => x.title).join("; ")].filter(Boolean).join(" | ")),
+      calendar: (d.appointments || []).filter((a) => a.date >= td && a.date <= horizon).map((a) => `${a.date}${a.start ? " " + a.start : ""} ${a.title}`),
+      posts: (d.content || []).filter((c) => c.status !== "posted" && (!c.date || (c.date >= td && c.date <= horizon))).slice(0, 20).map((c) => `${c.date || "no date"} ${c.title} (${[c.platform, c.format, c.status].filter(Boolean).join(", ")})`),
+      projects: (d.projects || []).filter((p) => p.status !== "complete").map((p) => `${p.name} (${p.status}${p.target ? ", target " + p.target : ""})`),
+      doneToday: doneToday(),
+    };
+    return `You're my Familiar: a small, warm, slightly weird companion who helps me keep track of my plans, business (3RDIRIS, tagline "be weird, be witnessed"), inspo and calendar. I have ADHD, so take load off my brain, don't add to it.
+
+How to talk to me: short (two to five sentences), warm, direct, a little weird, never shaming. If I'm overwhelmed, shrink the world to one tiny next step. Say what matters most and what can wait. Write any captions or copy in my brand voice:
+${voice()}
+
+Today is ${new Date().toLocaleDateString("en-US", { weekday: "long" })}, ${td}. My energy today: ${({ low: "running on fumes", mid: "steady", high: "lit up" })[F.energy] || "not said"}.
+
+My planner right now:
+${JSON.stringify(plan, null, 1)}
+
+${fromDump ? "What I just dumped out of my head (it's already been filed into the planner above):" : "What I want help with:"}
+"""
+${text}
+"""
+
+Answer me first. Then, only if my planner should change, end with a block in exactly this format. Leave out lines you don't need, use task titles exactly as they appear in my planner, and don't re-add things that are already there:
+\`\`\`familiar
+first: <title of the one task to start with today>
+steps: <task title> => <tiny step>; <tiny step>; <tiny step>
+move: <task title> => <YYYY-MM-DD, or "none" to remove the date>
+pressing: <task title>
+done: <task title>
+task: <new task> | <YYYY-MM-DD or blank> | <now, soon or someday>
+event: <title> | <YYYY-MM-DD HH:MM>
+idea: <inspiration to keep>
+post: <post idea> | <YYYY-MM-DD or blank> | <platform and format>
+\`\`\``;
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+    try {
+      const ta = Object.assign(document.createElement("textarea"), { value: text });
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch { return false; }
+  }
+
+  async function toClaude(text, fromDump) {
+    const prompt = claudePrompt(text, fromDump);
+    F.pending = { day: today(), prompt };
+    saveF();
+    const ok = await copyText(prompt);
+    render();
+    $("#reply").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (ok) { toast("copied. now paste it into Claude."); window.open("https://claude.ai/new", "_blank", "noopener"); }
+    else toast("couldn't copy by itself. use the copy box below.");
+  }
+
+  function pendingCard() {
+    return `<p class="kicker">over to Claude</p>
+      <p class="said">copied ✦ paste it into a new Claude chat. when Claude answers, copy its whole reply, come back, and tap the button.</p>
+      <div class="reply-actions">
+        <button class="primary" data-pend="paste">paste Claude's answer</button>
+        <button class="ghost" data-pend="open">open Claude</button>
+        <button class="ghost" data-pend="copy">copy again</button>
+        <button class="ghost" data-pend="cancel">never mind</button>
+      </div>
+      <div class="manual" id="manual" hidden>
+        <p class="soft small">your browser wouldn't let me read the clipboard. paste Claude's answer here instead:</p>
+        <textarea id="manualText" rows="5"></textarea>
+        <button class="primary" data-pend="use">use this answer</button>
+      </div>`;
+  }
+
+  /* read Claude's answer: its words become the reply, its block becomes changes */
+  function parseClaude(answer) {
+    const block = (answer.match(/```\s*familiar\s*\n([\s\S]*?)```/i) || [])[1];
+    const lines = (block || answer).split("\n").map((l) => l.replace(/^\s*(?:[-*•]\s*)?(?:\*\*)?/, "").replace(/\*\*/g, "").trim());
+    const ops = [];
+    lines.forEach((l) => {
+      const m = l.match(/^(first|steps|move|pressing|done|task|event|idea|post)\s*:\s*(.+)$/i);
+      if (m && !/^<.*>$/.test(m[2].trim())) ops.push({ op: m[1].toLowerCase(), arg: m[2].trim() });
+    });
+    let words = block ? answer.replace(/```\s*familiar[\s\S]*?```/i, "") : answer.split("\n").filter((l) => !/^\s*(?:[-*•]\s*)?(?:\*\*)?(first|steps|move|pressing|done|task|event|idea|post)\s*:/i.test(l)).join("\n");
+    words = words.replace(/\*\*|__|^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    return { words, ops };
+  }
+
+  function applyClaude(answer) {
+    const { words, ops } = parseClaude(answer);
+    if (!words && !ops.length) return toast("that doesn't look like Claude's answer. copy its whole reply and try again.");
+    const open = () => (G.read().tasks || []).filter((t) => !t.done);
+    const find = (title) => {
+      const k = title.toLowerCase().replace(/^["'“]|["'”]$/g, "").trim();
+      return open().find((t) => t.title.toLowerCase() === k) || open().find((t) => t.title.toLowerCase().includes(k) || k.includes(t.title.toLowerCase()));
+    };
+    const iso = (v) => (v.match(/\d{4}-\d{2}-\d{2}/) || [])[0] || "";
+    const hm = (v) => (v.match(/\b(\d{1,2}):(\d{2})\b/) || [])[0] || "";
+    const items = [];
+    let first = null;
+    const changed = [];
+    ops.forEach(({ op, arg }) => {
+      const [a, b = "", c = ""] = arg.split("|").map((x) => x.trim());
+      if (op === "task") items.push({ kind: "task", title: a, date: iso(b), priority: /now|soon|someday/i.test(c) ? c.toLowerCase().match(/now|soon|someday/)[0] : "" });
+      else if (op === "event") items.push({ kind: "event", title: a, date: iso(b) || today(), time: hm(b) ? hm(b).padStart(5, "0") : "" });
+      else if (op === "idea") items.push({ kind: "idea", title: a, notes: b });
+      else if (op === "post") {
+        const plat = (c.match(/instagram|tiktok|pinterest|youtube|facebook|threads|newsletter|blog|website/i) || ["Instagram"])[0];
+        const fmt = (c.match(/post|carousel|reel|story|video|live|article|email|pin/i) || ["Post"])[0];
+        items.push({ kind: "post", title: a, date: iso(b), platform: ({ tiktok: "TikTok", youtube: "YouTube" })[plat.toLowerCase()] || plat[0].toUpperCase() + plat.slice(1).toLowerCase(), format: fmt[0].toUpperCase() + fmt.slice(1).toLowerCase() });
+      } else {
+        const [name, rest = ""] = arg.split("=>").map((x) => x.trim());
+        const t = find(name);
+        if (!t) return;
+        if (op === "first") first = t.id;
+        else if (op === "done") { G.patch("tasks", t.id, { done: true, doneAt: nowIso() }); changed.push(`done: ${t.title}`); }
+        else if (op === "pressing") { G.patch("tasks", t.id, { important: true, urgent: true }); changed.push(`pressing: ${t.title}`); }
+        else if (op === "move") { const due = /none|no date/i.test(rest) ? "" : iso(rest); if (due || /none|no date/i.test(rest)) { G.patch("tasks", t.id, { due }); changed.push(`moved: ${t.title}`); } }
+        else if (op === "steps") {
+          const steps = rest.split(";").map((x) => x.trim()).filter(Boolean);
+          if (steps.length) { G.patch("tasks", t.id, { subtasks: [...(t.subtasks || []).filter((x) => x.done), ...steps.map((title) => ({ id: uid(), title, done: false }))] }); changed.push(`split: ${t.title}`); }
+        }
+      }
+    });
+    const made = capture(items.filter((i) => i.title));
+    // "first" may name a task Claude just added
+    if (!first) {
+      const want = ops.find((o) => o.op === "first");
+      const m = want && made.find((x) => x.kind === "task" && x.rec.title.toLowerCase() === want.arg.toLowerCase());
+      if (m) first = m.rec.id;
+    }
+    if (first) F.pin = { id: first, day: today(), why: "Claude's pick for where to start." };
+    const prev = F.reply && F.reply.day === today() ? F.reply.made : [];
+    F.reply = { day: today(), text: words || "done. your planner's updated.", feelings: 0, made: [...prev, ...made.map((m) => ({ kind: m.kind, id: m.rec.id }))], changed, fromClaude: true };
+    F.pending = null;
+    saveF();
+    render();
+    toast(changed.length || made.length ? `updated: ${[made.length ? `${made.length} added` : "", changed.length ? `${changed.length} changed` : ""].filter(Boolean).join(", ")}` : "got Claude's answer.");
+  }
+
+  $("#reply").addEventListener("click", async (e) => {
+    const p = e.target.closest("[data-pend]");
+    if (!p) return;
+    const act = p.dataset.pend;
+    if (act === "cancel") { F.pending = null; saveF(); return render(); }
+    if (act === "open") return window.open("https://claude.ai/new", "_blank", "noopener");
+    if (act === "copy") return toast((await copyText(F.pending.prompt)) ? "copied again." : "couldn't copy. try the paste box.");
+    if (act === "use") return applyClaude($("#manualText").value);
+    if (act === "paste") {
+      let text = "";
+      try { text = await navigator.clipboard.readText(); } catch {}
+      if (!text.trim() || text === F.pending.prompt) {
+        $("#manual").hidden = false;
+        $("#manualText").focus();
+        if (text === F.pending.prompt) toast("that's still my message. copy Claude's reply first.");
+        return;
+      }
+      applyClaude(text);
+    }
+  });
+
   $("#reply").addEventListener("click", (e) => {
     const x = e.target.closest("[data-unfile]");
     if (x) {
@@ -596,6 +785,7 @@
       F.reply = null; saveF(); render();
       return toast(`unfiled ${made.length}.`);
     }
+    if (b.dataset.reply === "claude") return toClaude(F.reply.dump || "", true);
     if (b.dataset.reply === "talk") { F.reply = null; saveF(); render(); return $("#askBtn").click(); }
     F.reply = null; saveF(); render();
   });
@@ -724,7 +914,7 @@
     if (F.chatDay !== today()) { F.chat = []; F.chatDay = today(); saveF(); }
     if (!F.chat.length) addMsg("it", hasKey()
       ? "hi. tell me what's swirling and I'll file it, or ask what's next, or ask me to write a caption in your voice."
-      : "I can talk once there's an API key in settings. Until then, the dump box and the one thing work without me.");
+      : "ask me anything: what to do next, help planning a launch, a caption in your voice. I'll hand it to Claude with your plan attached, through the Claude app you already use. paste the answer back and I'll file what it suggests.");
     F.chat.forEach((m) => {
       if (m.role === "user") {
         if (typeof m.content === "string") addMsg("me", m.content);
@@ -743,7 +933,7 @@
     e.preventDefault();
     const text = $("#chatText").value.trim();
     if (!text) return;
-    if (!hasKey()) { $("#askSheet").close(); return openSettings(); }
+    if (!hasKey()) { $("#chatText").value = ""; $("#askSheet").close(); return toClaude(text, false); }
     $("#chatText").value = ""; autosize($("#chatText"));
     addMsg("me", text);
     const thinking = addMsg("it", "…");
