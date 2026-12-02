@@ -58,6 +58,24 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .hint { flex: 1; font-size: 15px; color: var(--ash); font-style: italic; }
 .listening { border-color: var(--rose) !important; color: var(--rose) !important; }
 
+/* the reply to a dump */
+.reply { background: var(--vellum); border: 1px solid var(--plum); border-radius: 16px; padding: 18px; scroll-margin-top: 12px; }
+.reply .kicker { font-family: var(--font-sc); color: var(--plum); letter-spacing: .1em; font-size: 14px; margin: 0 0 6px; }
+.reply .said { font-size: 21px; line-height: 1.35; margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply .soft { color: var(--ash); font-style: italic; margin: 0 0 10px; }
+.reply h3 { font-family: var(--font-sc); font-weight: 400; font-size: 15px; letter-spacing: .08em; color: var(--ash); margin: 14px 0 4px; }
+.reply .kind { color: var(--smoke); font-size: 15px; }
+.plan-now { background: var(--vellum-2); border-left: 3px solid var(--gold); border-radius: 8px; padding: 10px 12px; margin: 6px 0 4px; overflow-wrap: anywhere; }
+.plan-now .label { font-family: var(--font-sc); color: var(--gold); font-size: 14px; letter-spacing: .08em; margin-right: 4px; }
+.filed { list-style: none; margin: 0; padding: 0; }
+.filed li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.filed li:first-child { border-top: 0; }
+.filed .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.filed li.gone .what { text-decoration: line-through; color: var(--smoke); }
+.filed .x { background: none; border: 0; color: var(--smoke); min-width: 36px; min-height: 36px; font-size: 16px; }
+.filed .x:hover { color: var(--rose); }
+.reply-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
 /* energy */
 .energy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .energy .label { font-family: var(--font-sc); color: var(--ash); font-size: 15px; letter-spacing: .06em; }
@@ -74,7 +92,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .one .why { color: var(--ash); font-style: italic; font-size: 16px; margin: 0 0 16px; }
 .one .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .one .actions .primary { flex: 1 1 100%; font-size: 20px; }
-.one .actions .ghost { flex: 1; }
+.one .actions .ghost { flex: 1; white-space: nowrap; padding: 6px 10px; }
 .one .empty { font-size: 22px; margin: 0; }
 .one .wins { margin: 14px 0 0; color: var(--sage); font-size: 16px; }
 .timer { font-variant-numeric: tabular-nums; font-size: 44px; color: var(--gold); text-align: center; margin: 4px 0 12px; }

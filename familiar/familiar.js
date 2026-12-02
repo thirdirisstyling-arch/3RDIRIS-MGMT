@@ -51,9 +51,12 @@
     remove: (collection, id) => Store.remove(collection, id),
   };
 
+  /* how pressing a task is, in the Grimoire's suits: now = Swords, soon = Pentacles, someday = Cups */
+  const PRIO = { now: { important: true, urgent: true }, soon: { important: true, urgent: false }, someday: { important: false, urgent: false } };
+
   /* the shapes the Grimoire expects */
   const make = {
-    task: (o) => ({ title: o.title, notes: o.notes || "", due: o.date || "", scope: o.scope || "personal", clientId: "", projectId: "", done: false, doneAt: "", important: null, urgent: null, priority: "normal",
+    task: (o) => ({ title: o.title, notes: o.notes || "", due: o.date || "", scope: o.scope || "personal", clientId: "", projectId: "", done: false, doneAt: "", important: null, urgent: null, priority: "normal", ...(PRIO[o.priority] || {}),
       subtasks: (o.steps || []).filter(Boolean).map((t) => ({ id: uid(), title: t, done: false })) }),
     idea: (o) => ({ title: o.title || "", text: o.notes || "", link: o.link || "", imageId: "", imageW: 0, imageH: 0, imageGist: "", tags: o.tags || [], ink: "plum", pinned: false, shelf: "Familiar" }),
     event: (o) => ({ title: o.title, date: o.date || today(), start: o.time || "", end: o.end || "", clientId: "", location: o.location || "", notes: o.notes || "" }),
@@ -62,14 +65,14 @@
   const COLL = { task: "tasks", idea: "ideas", event: "appointments", post: "content" };
 
   function capture(items) {
-    return items.map((it) => ({ kind: it.kind, rec: G.add(COLL[it.kind], make[it.kind](it)) }));
+    return items.filter((it) => COLL[it.kind]).map((it) => ({ kind: it.kind, src: it, rec: G.add(COLL[it.kind], make[it.kind](it)) }));
   }
 
   /* ── the Familiar's own state ─────────────────── */
   const F = (() => {
     let s;
     try { s = JSON.parse(localStorage.getItem(FKEY)) || {}; } catch { s = {}; }
-    s = { energy: "", energyDay: "", skips: [], skipDay: "", apiKey: "", chat: [], chatDay: "", sprint: 15, hush: false, ...s };
+    s = { energy: "", energyDay: "", skips: [], skipDay: "", pin: null, reply: null, apiKey: "", chat: [], chatDay: "", sprint: 15, hush: false, ...s };
     return s;
   })();
   const saveF = () => { try { localStorage.setItem(FKEY, JSON.stringify(F)); } catch {} };
@@ -108,12 +111,18 @@
   function queue() {
     const d = G.read();
     const skips = new Set(F.skips);
-    return (d.tasks || []).filter((t) => !isDone(t) && !skips.has(t.id))
+    const list = (d.tasks || []).filter((t) => !isDone(t) && !skips.has(t.id))
       .map((t) => ({ t, r: rank(t, F.energy) }))
       .sort((a, b) => a.r - b.r || (a.t.due || "9999").localeCompare(b.t.due || "9999") || (a.t.createdAt || "").localeCompare(b.t.createdAt || ""))
       .map((x) => x.t);
+    // something chosen to go first today (by you from the peek list, or by the familiar after a dump)
+    const pin = F.pin && F.pin.day === today() ? list.findIndex((t) => t.id === F.pin.id) : -1;
+    if (pin > 0) list.unshift(...list.splice(pin, 1));
+    return list;
   }
+  const pinFirst = (id) => { F.pin = { id, day: today() }; saveF(); };
   function why(t) {
+    if (F.pin && F.pin.id === t.id && F.pin.day === today() && F.pin.why) return F.pin.why;
     const td = today();
     if (t.due && t.due < td) return "this one slipped past its date. no shame, just here now.";
     if (t.due === td) return "due today.";
@@ -242,6 +251,7 @@
     document.body.classList.toggle("hush", !!F.hush);
     $("#hushBtn").setAttribute("aria-pressed", String(!!F.hush));
     renderEnergy();
+    renderReply();
     renderOne();
     renderToday();
     renderInspo();
@@ -325,7 +335,9 @@
       return render();
     }
     if (act === "skip") {
-      F.skips.push(t.id); saveF();
+      F.skips.push(t.id);
+      if (F.pin && F.pin.id === t.id) F.pin = null;
+      saveF();
       if (mode.kind === "sprint") { clearInterval(tick); mode = { kind: "one" }; }
       toast("tucked away until tomorrow.", () => { F.skips = F.skips.filter((x) => x !== t.id); saveF(); });
       return renderOne();
@@ -362,8 +374,7 @@
   // "pick" from the peek list: put that one first by skipping the ones ahead of it, just for today
   function pickFirst(id) {
     const q = queue();
-    const i = q.findIndex((t) => t.id === id);
-    if (i > 0) { F.skips.push(...q.slice(0, i).map((t) => t.id)); saveF(); }
+    if (q.some((t) => t.id === id)) pinFirst(id);
     showQueue = false;
     renderOne();
   }
@@ -430,7 +441,10 @@
   };
   function sortLine(raw) {
     let s = raw.replace(/^\s*(?:[-*•·]|\d+[.)]|\[ ?\])\s*/, "").trim();
-    if (!s) return null;
+    // the way people talk: "ok so", "oh and", "and then also"
+    while (/^(ok(ay)?|so|um+|uh+|like|honestly|anyway|and|also|then|oh|plus|right|well|basically)\b[,.\s]+/i.test(s)) s = s.replace(/^\S+[,.\s]+/, "");
+    s = s.replace(/[.!]+$/, "").trim();
+    if (s.length < 3) return null;
     const low = s.toLowerCase();
     let kind = "";
     let m;
@@ -438,6 +452,13 @@
     else if ((m = low.match(/^(post|reel|tiktok|story|live|caption|content)\s*[:\-–]\s*/))) { kind = "post"; s = s.slice(m[0].length); }
     else if ((m = low.match(/^(event|appt|appointment|meeting|call)\s*[:\-–]\s*/))) { kind = "event"; s = s.slice(m[0].length); }
     else if ((m = low.match(/^(todo|to do|task)\s*[:\-–]\s*/))) { kind = "task"; s = s.slice(m[0].length); }
+    // the heavy stuff isn't a task; it gets heard, not filed
+    if (!kind && /^(i feel|i'?m (so |really |just |kind of |kinda )?(tired|exhausted|overwhelmed|stressed|anxious|sad|behind|scattered|stuck|burn(ed|t) out|drowning|lost|freaking out)|ugh\b|everything('s| is)|i can'?t (even|handle|keep)|i hate)/i.test(s)) return { kind: "feeling", title: s };
+    if (!/^(idea|inspo|note|thought|maybe|post|reel|tiktok|story|live|caption|content|event|appt|appointment|meeting|call|todo|to do|task)\s*[:\-–]/i.test(s))
+      s = s.replace(/^(i (really |still |also )?(need|have|gotta|got|want|should|must) to|i (really )?need|i gotta|need to|have to|gotta|remember to|don'?t forget to|must)\s+/i, "");
+    const priority = /\b(asap|urgent|urgently|right now|need to today|today!|!!)/i.test(s) ? "now"
+      : /\b(someday|eventually|one day|at some point|no rush)\b/i.test(s) ? "someday" : "";
+    s = s.replace(/\s*(!!+|\(?asap\)?)\s*/gi, " ").trim();
     const url = (s.match(/https?:\/\/\S+/) || [])[0];
     const date = findDate(s);
     const time = findTime(s);
@@ -455,14 +476,19 @@
     const platform = (s.match(/\b(instagram|ig|tiktok|pinterest|youtube|threads|newsletter|blog)\b/i) || [])[1];
     const format = (s.match(/\b(reel|story|carousel|live|video|pin)\b/i) || [])[1];
     return {
-      kind, title: title || (url ? "" : s), notes: "", link: url || "", tags,
+      kind, title: title || (url ? "" : s), notes: "", link: url || "", tags, priority,
       date: date ? date.date : (kind === "event" ? today() : ""),
       time: time ? time.time : "",
       platform: platform ? ({ ig: "Instagram" }[platform.toLowerCase()] || platform[0].toUpperCase() + platform.slice(1).toLowerCase()).replace("Tiktok", "TikTok").replace("Youtube", "YouTube") : "Instagram",
       format: format ? format[0].toUpperCase() + format.slice(1).toLowerCase() : "Post",
     };
   }
-  const sortDump = (text) => text.split(/\n|;\s+/).map(sortLine).filter(Boolean);
+  /* one thing per line; a long run-on paragraph is split at sentences and "also / plus / and then" */
+  const sortDump = (text) => text.split(/\n|;\s+/)
+    .flatMap((l) => (l.length > 90 ? l.split(/(?<=[.!?])\s+|,?\s+(?:and also|also|plus|and then|oh and|and i need to|and i have to|i also need to)\s+/i) : [l]))
+    .map((l) => l.replace(/^(and|also|so|then|oh)\s+/i, "").replace(/[.!]+$/, ""))
+    .filter((l) => l.trim().length > 2)
+    .map(sortLine).filter(Boolean);
 
   const NAMES = { task: ["task", "tasks"], idea: ["inspo", "inspo"], event: ["event", "events"], post: ["post", "posts"] };
   function filedMessage(made) {
@@ -475,12 +501,13 @@
     const text = $("#dumpText").value.trim();
     if (!text) return $("#dumpText").focus();
     const btn = $("#dumpBtn");
-    let items;
+    let items, ai = null;
     if (hasKey()) {
-      btn.disabled = true; btn.textContent = "sorting…";
+      btn.disabled = true; btn.textContent = "listening…";
       try {
         const O = await oracle();
-        items = await O.sortDump(text, snapshot());
+        ai = await O.sortDump(text, snapshot(), voice());
+        items = ai.items;
       } catch (err) {
         toast(friendlyError(err) + " sorted it the simple way instead.");
         items = sortDump(text);
@@ -491,12 +518,87 @@
     }
     if (!items.length) return;
     const made = capture(items);
+    // what to do first: the familiar's pick, or anything marked urgent / due today in the dump
+    let first = null;
+    if (ai && ai.first) {
+      const m = made.find((x) => x.src === items[ai.first.newIndex]);
+      first = m && m.kind === "task" ? m.rec.id : (G.read().tasks || []).some((t) => t.id === ai.first.existingId && !t.done) ? ai.first.existingId : null;
+    } else if (!ai) {
+      const m = made.find((x) => x.kind === "task" && (x.src.priority === "now" || x.rec.due === today()));
+      first = m ? m.rec.id : null;
+    }
+    if (first) F.pin = { id: first, day: today(), why: ai && ai.first.why ? ai.first.why : "you flagged it as pressing." };
+    F.reply = { day: today(), text: ai ? ai.reply : "", feelings: items.filter((i) => i.kind === "feeling").length, made: made.map((m) => ({ kind: m.kind, id: m.rec.id })) };
+    saveF();
     $("#dumpText").value = "";
     autosize($("#dumpText"));
     $("#dumpHint").textContent = "";
-    toast(filedMessage(made), () => made.forEach((m) => G.remove(COLL[m.kind], m.rec.id)));
     render();
+    $("#reply").scrollIntoView({ behavior: "smooth", block: "start" });
   }
+
+  /* ── the reply: what was heard, where it went, and the plan now ── */
+  const KIND_LABEL = { task: "task", idea: "inspo", event: "event", post: "post" };
+  function renderReply() {
+    const el = $("#reply");
+    const r = F.reply;
+    if (!r || r.day !== today()) { el.hidden = true; el.innerHTML = ""; return; }
+    const d = G.read();
+    const recs = r.made.map((m) => ({ ...m, rec: (d[COLL[m.kind]] || []).find((x) => x.id === m.id) })).filter((m) => m.rec);
+    if (!recs.length && !r.feelings) { F.reply = null; saveF(); el.hidden = true; return; }
+    const td = today();
+    const titleOf = (m) => m.rec.title || (m.rec.link ? m.rec.link.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40) : "untitled");
+    const dateOf = (m) => m.kind === "task" ? m.rec.due : m.rec.date;
+    const row = (m) => {
+      const dt = dateOf(m);
+      const when = dt ? (dt === td ? "today" : dt < td ? "overdue" : fmtDay(dt)) + (m.rec.start || m.rec.time ? " " + fmtTime(m.rec.start || m.rec.time) : "") : "";
+      const flag = m.kind === "task" && m.rec.important && m.rec.urgent ? " · pressing" : "";
+      return `<li class="${m.rec.done ? "gone" : ""}"><span class="what">${esc(titleOf(m))}<span class="kind"> ${esc([KIND_LABEL[m.kind], when, flag.slice(3)].filter(Boolean).join(" · "))}</span></span><button class="x" data-unfile="${m.kind}:${m.id}" aria-label="Unfile ${esc(titleOf(m))}">✕</button></li>`;
+    };
+    const dated = recs.filter((m) => dateOf(m)).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
+    const parked = recs.filter((m) => m.kind === "task" && !dateOf(m));
+    const inspo = recs.filter((m) => !dateOf(m) && m.kind !== "task");
+    const n = recs.length;
+    const now = queue()[0];
+    const nowIsNew = now && recs.some((m) => m.id === now.id);
+    const head = r.text
+      ? esc(r.text)
+      : `heard you. ${n} thing${n === 1 ? "" : "s"} out of your head and into the book${r.feelings ? ", and the heavy stuff too" : ""}.`;
+    el.innerHTML = `<p class="kicker">the familiar says</p>
+      <p class="said">${head}</p>
+      ${r.feelings && !r.text ? `<p class="soft">the feelings part isn't a task, so I didn't file it. it still counts. go gently today.</p>` : ""}
+      ${now ? `<div class="plan-now"><span class="label">start with</span> ${esc((nextStep(now) || {}).title || now.title)}${nowIsNew ? "" : `<span class="kind"> (already on your list)</span>`}<br><span class="kind">it's waiting in the one thing below</span></div>` : ""}
+      ${dated.length ? `<h3>on the calendar</h3><ul class="filed">${dated.map(row).join("")}</ul>` : ""}
+      ${parked.length ? `<h3>parked, no date</h3><p class="kind">they'll come to you one at a time. no need to hold them.</p><ul class="filed">${parked.map(row).join("")}</ul>` : ""}
+      ${inspo.length ? `<h3>to the cabinet</h3><ul class="filed">${inspo.map(row).join("")}</ul>` : ""}
+      <div class="reply-actions">
+        <button class="primary" data-reply="ok">got it</button>
+        <button class="ghost" data-reply="undo">unfile all</button>
+        ${hasKey() ? `<button class="ghost" data-reply="talk">talk it through</button>` : ""}
+      </div>
+      ${hasKey() ? "" : `<p class="soft small">sorted on my own. add an API key in settings and I'll actually answer back, rank things and pick where to start.</p>`}`;
+    el.hidden = false;
+  }
+  $("#reply").addEventListener("click", (e) => {
+    const x = e.target.closest("[data-unfile]");
+    if (x) {
+      const [kind, id] = x.dataset.unfile.split(":");
+      G.remove(COLL[kind], id);
+      F.reply.made = F.reply.made.filter((m) => m.id !== id);
+      saveF(); render();
+      return toast("unfiled.");
+    }
+    const b = e.target.closest("[data-reply]");
+    if (!b) return;
+    if (b.dataset.reply === "undo") {
+      const made = F.reply.made;
+      made.forEach((m) => G.remove(COLL[m.kind], m.id));
+      F.reply = null; saveF(); render();
+      return toast(`unfiled ${made.length}.`);
+    }
+    if (b.dataset.reply === "talk") { F.reply = null; saveF(); render(); return $("#askBtn").click(); }
+    F.reply = null; saveF(); render();
+  });
   $("#dumpBtn").addEventListener("click", doDump);
   $("#dumpText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doDump(); } });
   function autosize(t) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 320) + "px"; }

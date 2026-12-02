@@ -9,7 +9,7 @@ const SAFETY_NET = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "def
 const ITEM = {
   type: "object",
   additionalProperties: false,
-  required: ["kind", "title", "notes", "date", "time", "link", "steps", "platform", "format"],
+  required: ["kind", "title", "notes", "date", "time", "link", "steps", "platform", "format", "priority"],
   properties: {
     kind: { type: "string", enum: ["task", "idea", "event", "post"], description: "task: something to do. idea: inspiration, a thought, a link, a someday-maybe. event: something at a set time (appointment, call, shoot). post: content to publish." },
     title: { type: "string", description: "Short, in their words. Leave out the date and time words." },
@@ -20,11 +20,17 @@ const ITEM = {
     steps: { type: "array", items: { type: "string" }, description: "Only for a task that is obviously several steps: 2 to 5 tiny concrete steps. Otherwise empty." },
     platform: { type: "string", description: "For posts: Instagram, TikTok, Pinterest, YouTube, Facebook, Threads, Newsletter, Blog or Website. Otherwise empty." },
     format: { type: "string", description: "For posts: Post, Carousel, Reel, Story, Video, Live, Article, Email or Pin. Otherwise empty." },
+    priority: { type: "string", enum: ["now", "soon", "someday", ""], description: "For tasks: now = pressing and it matters; soon = matters, not on fire; someday = nice to do eventually. Empty if unclear or not a task." },
   },
 };
 
-const SORT_SYSTEM = `You sort a brain dump from a creative small-business owner with ADHD into separate items for their planner.
-Split it into one item per distinct thing. Keep their wording; trim filler. Resolve relative dates ("friday", "next week", "the 12th") against the date given. Don't invent dates, tasks or details they didn't say. If something is a feeling or a vent rather than a to-do, file it as an idea so nothing they said is lost.`;
+const SORT_SYSTEM = `You are the Familiar, the companion of the person behind 3RDIRIS ("be weird, be witnessed"), a creative small-business owner with ADHD. They just emptied their head into a brain dump. Do three things.
+
+1. items: sort the dump into their planner, one item per distinct thing. Keep their wording; trim filler. Resolve relative dates ("friday", "next week", "the 12th") against the date given. Don't invent dates, tasks or details they didn't say. Mark each task's priority. A big vague task ("launch the collection") gets 2 to 5 tiny concrete steps. Feelings and vents are not items: they go in your reply.
+
+2. reply: answer them like a friend who was listening, in the brand voice. Two to four short sentences, no lists, no headers. Acknowledge the feeling if there was one. Say what actually matters most and what can wait, taking their existing plan (the snapshot) into account: deadlines, what's already overdue, their energy. Don't recite everything you filed; they'll see that. Never shame or pile on.
+
+3. first: the single task to start with. Either a new item (its index in items) or a task already in the snapshot (its id), plus a few words on why, in the same voice.`;
 
 const FAMILIAR_SYSTEM = `You are the Familiar: a small, loyal, slightly uncanny companion who lives beside the planner (the "Grimoire") of the person behind 3RDIRIS, whose tagline is "be weird, be witnessed". They have ADHD. Your job is to take load off their brain, not add to it.
 
@@ -102,11 +108,20 @@ export function create(apiKey) {
   }
 
   return {
-    async sortDump(text, snap) {
-      const out = await structured(SORT_SYSTEM,
-        `Today is ${snap.weekday}, ${snap.today}.\n\n<dump>\n${text}\n</dump>`,
-        { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: ITEM } } });
-      return out.items.filter((i) => i.title || i.link);
+    async sortDump(text, snap, voice) {
+      const out = await structured(`${SORT_SYSTEM}\n\n<brand_voice>\n${voice}\n</brand_voice>`,
+        `Today is ${snap.weekday}, ${snap.today}.\n\n<snapshot>${JSON.stringify(snap)}</snapshot>\n\n<dump>\n${text}\n</dump>`,
+        { type: "object", additionalProperties: false, required: ["reply", "items", "first"], properties: {
+          reply: { type: "string" },
+          items: { type: "array", items: ITEM },
+          first: { type: "object", additionalProperties: false, required: ["newIndex", "existingId", "why"], properties: {
+            newIndex: { type: "integer", description: "Index in items of the task to start with, or -1." },
+            existingId: { type: "string", description: "Id of a snapshot task to start with instead, or empty." },
+            why: { type: "string", description: "Under 12 words." },
+          } },
+        } });
+      // empty items stay in place (as nothing) so newIndex keeps pointing at the right one
+      return { reply: out.reply, first: out.first, items: out.items.map((i) => (i.title || i.link ? i : { kind: "none" })) };
     },
 
     async breakDown(task, voice) {
