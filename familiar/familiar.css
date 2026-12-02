@@ -106,6 +106,8 @@ summary { color: var(--ash); cursor: pointer; font-size: 16px; }
 .resurface { border-left-color: var(--gold); margin-bottom: 10px; }
 .resurface .kicker { font-family: var(--font-sc); color: var(--gold); font-size: 13px; letter-spacing: .08em; }
 
+.foot-left { display: flex; flex-direction: column; gap: 2px; }
+.sync-note, .sync-note a { font-size: 14px; color: var(--smoke); }
 .foot { display: flex; justify-content: space-between; align-items: center; color: var(--ash); font-size: 16px; }
 
 #more { display: flex; flex-direction: column; gap: 18px; }

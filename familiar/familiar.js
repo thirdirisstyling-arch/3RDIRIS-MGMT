@@ -5,7 +5,6 @@
 (function () {
   "use strict";
 
-  const GKEY = "3rdiris.grimoire.v1";
   const FKEY = "3rdiris.familiar.v1";
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,18 +25,14 @@
 - No hustle-culture language, no shame, no "girlboss". Rest counts.
 (Edit this so it sounds like you: words you love, words you never use, who you're talking to.)`;
 
-  /* ── the Grimoire's data ─────────────────────── */
+  /* ── the Grimoire's data ───────────────────────
+     The Grimoire's own store and sync are loaded on this page too (../js/store.js, sync.js),
+     so every change here is saved where the Grimoire keeps it and synced to your other devices. */
   const G = {
-    read() {
-      try { return JSON.parse(localStorage.getItem(GKEY)) || {}; } catch { return {}; }
-    },
-    /* read, change, write back in one go, so nothing the Grimoire wrote meanwhile is lost */
+    read: () => Store.data,
     edit(fn) {
-      const d = G.read();
-      d.version = 1;
-      ["tasks", "ideas", "appointments", "content", "deleted"].forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; });
-      const out = fn(d);
-      localStorage.setItem(GKEY, JSON.stringify(d));
+      const out = fn(Store.data);
+      Store.save();
       return out;
     },
     add(collection, rec) {
@@ -53,12 +48,7 @@
         return r;
       });
     },
-    remove(collection, id) {
-      G.edit((d) => {
-        d[collection] = d[collection].filter((x) => x.id !== id);
-        d.deleted.push({ c: collection, id, at: nowIso() });
-      });
-    },
+    remove: (collection, id) => Store.remove(collection, id),
   };
 
   /* the shapes the Grimoire expects */
@@ -682,7 +672,7 @@
     F.sprint = Number($("#sprintLen").value) || 15;
     saveF();
     const v = $("#voice").value.trim();
-    if (v && v !== voice()) G.edit((d) => { d.settings = { ...(d.settings || {}), brandVoice: v, updatedAt: nowIso() }; });
+    if (v && v !== voice()) Store.setSettings({ brandVoice: v });
     $("#settingsSheet").close();
     toast("saved.");
     render();
@@ -690,8 +680,32 @@
   document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
   document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
-  /* stay in step with the Grimoire open in another tab, and with the clock */
-  window.addEventListener("storage", (e) => { if (e.key === GKEY) render(); });
+  /* stay in step with sync, the Grimoire open in another tab, and the clock.
+     A change arriving mid-edit leaves the step-splitting form alone. */
+  let quiet;
+  Store.onChange(() => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (mode.kind === "break") { renderToday(); renderInspo(); }
+      else render();
+    }, 50);
+  });
+
+  /* sync status, set up once in the Grimoire's settings and shared by both */
+  function renderSync() {
+    const el = $("#syncNote");
+    if (!window.Sync) return;
+    const st = Sync.state;
+    if (!Sync.connected) { el.innerHTML = `<a href="../#archive">sync is off · set up in the Grimoire</a>`; return; }
+    const when = st.lastSync ? new Date(st.lastSync) : null;
+    const mins = when ? Math.round((Date.now() - when) / 60000) : null;
+    el.textContent = st.status === "syncing" ? "syncing…"
+      : st.status === "error" ? "sync hiccup, will retry"
+      : st.status === "offline" ? "offline, will sync when back"
+      : mins === null ? "sync on" : mins < 1 ? "synced just now" : mins < 60 ? `synced ${mins} min ago` : "synced";
+  }
+  if (window.Sync) { Sync.onChange(renderSync); setInterval(renderSync, 30000); }
+  renderSync();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && mode.kind !== "break") render(); });
 
   if ("serviceWorker" in navigator && window.isSecureContext && location.protocol !== "file:") {
